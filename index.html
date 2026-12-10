@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Mountain Plover Survey Winter 2026</title>
+<title>Winter Mountain Plover Count 2027</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   html, body { margin: 0; height: 100%; }
@@ -28,6 +28,7 @@
 <script>
 // ---------------- CONFIG ----------------
 const GRID_URL = "survey_grid_web.geojson";
+const RANGE_URL = "Winter_MOPL_Range.geojson";
 const DROP_URL = "drop_blocks.csv";   // one column "Names": cell_ids to hide
 const MAX_CLAIMS = 3;
 const COORDINATORS = [             // placeholders: edit freely
@@ -47,12 +48,13 @@ const GOLD = "#FFB703", CLAIMED = "#D00000";
 let lang = "en";
 const T = {
   en: {
-    title: "Mountain Plover Survey Winter 2026",
+    title: "Winter Mountain Plover Count 2027",
     intro: `Claim a 3 km x 3 km block by tapping it. Up to ${MAX_CLAIMS} people can claim a block. Dark blue blocks are the highest priority (good habitat, recent winter sighting); light blue blocks are additional options, including blocks next to sightings.`,
     coord: "State coordinators", email: "email", questions: "Questions?",
     back: "Return to main data form & instructions", legend: "Legend",
     l_claimed: "At least 1 claim", l_high: "High priority", l_add: "Additional options",
     l_sight: "Winter sighting, 2021 or later",
+    l_range: "Winter range boundary",
     near: "near", sightings: (n, d) => `Recent winter sightings: ${n} records, last ${d}`,
     claims: "Claims", of: "of",
     warn: "Claimed at least once; consider reaching out to state coordinator or choosing another block.",
@@ -61,12 +63,13 @@ const T = {
     thanks: (n, c) => `Thanks, ${n}! You claimed ${c}.`, toggle: "Español"
   },
   es: {
-    title: "Censo del Chorlo de Montaña, invierno 2026",
+    title: "Conteo invernal del Chorlo de Montaña 2027",
     intro: `Reclama un bloque de 3 km x 3 km tocándolo. Hasta ${MAX_CLAIMS} personas pueden reclamar un bloque. Los bloques azul oscuro son la máxima prioridad (buen hábitat, avistamiento invernal reciente); los bloques azul claro son opciones adicionales, incluidos los bloques junto a avistamientos.`,
     coord: "Coordinadores estatales", email: "correo", questions: "¿Preguntas?",
     back: "Volver al formulario principal e instrucciones", legend: "Leyenda",
     l_claimed: "Al menos 1 reclamo", l_high: "Alta prioridad", l_add: "Opciones adicionales",
     l_sight: "Avistamiento invernal, 2021 o posterior",
+    l_range: "Límite del rango invernal",
     near: "cerca de", sightings: (n, d) => `Avistamientos invernales recientes: ${n} registros, último ${d}`,
     claims: "Reclamos", of: "de",
     warn: "Reclamado al menos una vez; considera contactar al coordinador estatal o elegir otro bloque.",
@@ -127,6 +130,7 @@ function renderPanel() {
       <div class="row"><span class="box" style="background:${FILL[1]}"></span>${s.l_high}</div>
       <div class="row"><span class="box" style="background:${FILL[2]}"></span>${s.l_add}</div>
       <div class="row"><span class="box" style="background:none;border-color:${GOLD};border-width:4px"></span>${s.l_sight}</div>
+      <div class="row"><span class="box" style="background:none;border:2px dashed #E600E6"></span>${s.l_range}</div>
     </div>`;
   panelDiv.querySelector("#langbtn").onclick = () => {
     lang = lang === "en" ? "es" : "en";
@@ -135,6 +139,15 @@ function renderPanel() {
   };
 }
 info.addTo(map);
+
+// Range outline (outline only, not clickable)
+fetch(RANGE_URL).then(r => r.ok ? r.json() : null).then(rng => {
+  if (!rng) return;
+  L.geoJSON(rng, {
+    interactive: false,
+    style: { color: "#E600E6", weight: 3, dashArray: "8 6", fill: false }
+  }).addTo(map);
+}).catch(console.error);
 
 // ---------------- HELPERS ----------------
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
