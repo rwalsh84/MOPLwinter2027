@@ -15,6 +15,7 @@
   .panel .body { padding: 0 12px 12px; }
   .row { display: flex; align-items: center; margin: 5px 0; }
   .box { width: 22px; height: 22px; margin-right: 10px; border: 2px solid #555; flex-shrink: 0; }
+  .langbtn { font-size: 14px; padding: 5px 10px; margin: 8px 0 0; cursor: pointer; }
   .leaflet-popup-content { font: 15px/1.5 system-ui, sans-serif; margin: 12px 14px; }
   .leaflet-popup-content button { font-size: 16px; padding: 8px 14px; margin-top: 4px; }
 </style>
@@ -27,7 +28,7 @@
 <script>
 // ---------------- CONFIG ----------------
 const GRID_URL = "survey_grid_web.geojson";
-const CARTO_KEY = "YOUR_KEY";      // paste your CARTO key here
+const DROP_URL = "drop_blocks.csv";   // one column "Names": cell_ids to hide
 const MAX_CLAIMS = 3;
 const COORDINATORS = [             // placeholders: edit freely
   { state: "CA", name: "Joe", email: "joe@gmail.com" },
@@ -42,48 +43,97 @@ const entryIDs = {
 const FILL = { 1: "#03045E", 2: "#7FC8F8" };   // 1 = high priority, 2 = additional options
 const GOLD = "#FFB703", CLAIMED = "#D00000";
 
+// ---------------- TEXT (EN / ES) ----------------
+let lang = "en";
+const T = {
+  en: {
+    title: "Mountain Plover Survey Winter 2026",
+    intro: `Claim a 3 km x 3 km block by tapping it. Up to ${MAX_CLAIMS} people can claim a block. Dark blue blocks are the highest priority (good habitat, recent winter sighting); light blue blocks are additional options, including blocks next to sightings.`,
+    coord: "State coordinators", email: "email", questions: "Questions?",
+    back: "Return to main data form & instructions", legend: "Legend",
+    l_claimed: "At least 1 claim", l_high: "High priority", l_add: "Additional options",
+    l_sight: "Winter sighting, 2021 or later",
+    near: "near", sightings: (n, d) => `Recent winter sightings: ${n} records, last ${d}`,
+    claims: "Claims", of: "of",
+    warn: "Claimed at least once; consider reaching out to state coordinator or choosing another block.",
+    claim: "Claim this block", full: "Fully claimed",
+    pName: "Your name:", pEmail: "Your email:",
+    thanks: (n, c) => `Thanks, ${n}! You claimed ${c}.`, toggle: "Español"
+  },
+  es: {
+    title: "Censo del Chorlo de Montaña, invierno 2026",
+    intro: `Reclama un bloque de 3 km x 3 km tocándolo. Hasta ${MAX_CLAIMS} personas pueden reclamar un bloque. Los bloques azul oscuro son la máxima prioridad (buen hábitat, avistamiento invernal reciente); los bloques azul claro son opciones adicionales, incluidos los bloques junto a avistamientos.`,
+    coord: "Coordinadores estatales", email: "correo", questions: "¿Preguntas?",
+    back: "Volver al formulario principal e instrucciones", legend: "Leyenda",
+    l_claimed: "Al menos 1 reclamo", l_high: "Alta prioridad", l_add: "Opciones adicionales",
+    l_sight: "Avistamiento invernal, 2021 o posterior",
+    near: "cerca de", sightings: (n, d) => `Avistamientos invernales recientes: ${n} registros, último ${d}`,
+    claims: "Reclamos", of: "de",
+    warn: "Reclamado al menos una vez; considera contactar al coordinador estatal o elegir otro bloque.",
+    claim: "Reclamar este bloque", full: "Totalmente reclamado",
+    pName: "Tu nombre:", pEmail: "Tu correo electrónico:",
+    thanks: (n, c) => `¡Gracias, ${n}! Reclamaste ${c}.`, toggle: "English"
+  }
+};
+const t = () => T[lang];
+
 // ---------------- MAP ----------------
 const map = L.map("map", { zoomControl: false, preferCanvas: true });
 L.control.zoom({ position: "bottomright" }).addTo(map);
-map.setView([33.5, -112], 5);   // default view; replaced by fitBounds once the grid loads
+map.setView([33.5, -112], 5);   // replaced by fitBounds once the grid loads
 
-L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-  attribution: "Tiles &copy; Esri &mdash; Source: Esri, Maxar, USGS", maxZoom: 19 }).addTo(map);
+// Free, keyless basemaps (Esri)
+const esri = p => `https://server.arcgisonline.com/ArcGIS/rest/services/${p}/MapServer/tile/{z}/{y}/{x}`;
+const attr = "Tiles &copy; Esri";
+const satellite = L.tileLayer(esri("World_Imagery"), { attribution: attr + " &mdash; Maxar, USGS", maxZoom: 19 });
+const streets   = L.tileLayer(esri("World_Street_Map"), { attribution: attr, maxZoom: 19 });
+const topo      = L.tileLayer(esri("World_Topo_Map"), { attribution: attr, maxZoom: 19 });
+const labels    = L.tileLayer(esri("Reference/World_Boundaries_and_Places"), { attribution: attr, maxZoom: 19 });
 
-// Labels overlay: keyed CARTO tiles if a key is set, otherwise the free labels layer
-const labelsUrl = CARTO_KEY === "YOUR_KEY"
-  ? "https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png"
-  : `https://basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png?key=${CARTO_KEY}`;
-L.tileLayer(labelsUrl, {
-  attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: "abcd", maxZoom: 20 }).addTo(map);
+satellite.addTo(map);
+labels.addTo(map);   // place labels only make sense over satellite
+L.control.layers({ "Satellite": satellite, "Streets": streets, "Topo / terrain": topo },
+                 null, { position: "topright" }).addTo(map);
+map.on("baselayerchange", e => {
+  if (e.layer === satellite) labels.addTo(map); else map.removeLayer(labels);
+});
 
 // Collapsible info panel (starts closed on phones)
 const info = L.control({ position: "topleft" });
+let panelDiv;
 info.onAdd = function () {
-  const div = L.DomUtil.create("details", "panel");
-  div.open = window.innerWidth > 700;
-  const coords = COORDINATORS.map(c =>
-    `${c.state}: email ${c.name} at <a href="mailto:${c.email}">${c.email}</a>`).join("<br>");
-  div.innerHTML = `
-    <summary>Mountain Plover Survey Winter 2026</summary>
-    <div class="body">
-      <p>Claim a 3 km x 3 km block by tapping it. Up to ${MAX_CLAIMS} people can claim a block.
-      Dark blue blocks are the highest priority (top predicted blocks in each state and blocks with a
-      recent winter sighting); light blue blocks are additional options, including blocks next to sightings.</p>
-      <p><b>State coordinators</b><br>${coords}</p>
-      <p>Questions? <a href="mailto:rwalsh@pointblue.org">rwalsh@pointblue.org</a><br>
-      <a href="https://docs.google.com/forms/d/e/1FAIpQLSecMJ7c7OuvOcMON64cdeqYUCF2sOrMsDZZk0fI3Ep6X_swxg/viewform"
-         target="_blank" rel="noopener">Return to main data form &amp; instructions</a></p>
-      <b>Legend</b>
-      <div class="row"><span class="box" style="background:${CLAIMED}"></span>At least 1 claim</div>
-      <div class="row"><span class="box" style="background:${FILL[1]}"></span>High priority</div>
-      <div class="row"><span class="box" style="background:${FILL[2]}"></span>Additional options</div>
-      <div class="row"><span class="box" style="background:none;border-color:${GOLD};border-width:4px"></span>Winter sighting, 2021 or later</div>
-    </div>`;
-  L.DomEvent.disableClickPropagation(div);
-  L.DomEvent.disableScrollPropagation(div);
-  return div;
+  panelDiv = L.DomUtil.create("details", "panel");
+  panelDiv.open = window.innerWidth > 700;
+  renderPanel();
+  L.DomEvent.disableClickPropagation(panelDiv);
+  L.DomEvent.disableScrollPropagation(panelDiv);
+  return panelDiv;
 };
+function renderPanel() {
+  const s = t();
+  const coords = COORDINATORS.map(c =>
+    `${c.state}: ${s.email} ${c.name} <a href="mailto:${c.email}">${c.email}</a>`).join("<br>");
+  panelDiv.innerHTML = `
+    <summary>${s.title}</summary>
+    <div class="body">
+      <button class="langbtn" id="langbtn">${s.toggle}</button>
+      <p>${s.intro}</p>
+      <p><b>${s.coord}</b><br>${coords}</p>
+      <p>${s.questions} <a href="mailto:rwalsh@pointblue.org">rwalsh@pointblue.org</a><br>
+      <a href="https://docs.google.com/forms/d/e/1FAIpQLSecMJ7c7OuvOcMON64cdeqYUCF2sOrMsDZZk0fI3Ep6X_swxg/viewform"
+         target="_blank" rel="noopener">${s.back}</a></p>
+      <b>${s.legend}</b>
+      <div class="row"><span class="box" style="background:${CLAIMED}"></span>${s.l_claimed}</div>
+      <div class="row"><span class="box" style="background:${FILL[1]}"></span>${s.l_high}</div>
+      <div class="row"><span class="box" style="background:${FILL[2]}"></span>${s.l_add}</div>
+      <div class="row"><span class="box" style="background:none;border-color:${GOLD};border-width:4px"></span>${s.l_sight}</div>
+    </div>`;
+  panelDiv.querySelector("#langbtn").onclick = () => {
+    lang = lang === "en" ? "es" : "en";
+    renderPanel();
+    map.closePopup();
+  };
+}
 info.addTo(map);
 
 // ---------------- HELPERS ----------------
@@ -101,28 +151,23 @@ function styleFor(p) {
 }
 
 function popupHtml(p) {
-  const why = [p.top100 ? `Top ${p.rank <= 100 ? "100" : ""} in ${esc(p.State)} (#${p.rank})` : "",
-               p.Sighted ? "Winter sighting 2021+" : "",
-               p.nbr ? "Next to a recent sighting" : "",
-               p.nxt1000 ? "High predicted value" : ""].filter(Boolean).join("; ");
+  const s = t();
   const full = p.nClaims >= MAX_CLAIMS;
-  const claimedMsg = p.nClaims >= 1
-    ? `<br><b>Claimed at least once; consider reaching out to state coordinator or choosing another block.</b><br>` : "<br>";
   return `
     <b>${esc(p.cell_id)}</b><br>
-    ${esc(p.State)}, near ${esc(p.NearestCity)} (${p.DstMiles} mi)<br>
-    ${why ? esc(why).replace("Top  in", "Top in") + "<br>" : ""}
-    ${p.Sighted ? `Sightings: ${p.NSight} records, last ${esc(p.LastSight)}<br>` : ""}
-    Claims: ${p.nClaims} of ${MAX_CLAIMS}${claimedMsg}
-    <button id="claim-${esc(p.cell_id)}" ${full ? "disabled" : ""}>${full ? "Fully claimed" : "Claim this block"}</button>`;
+    ${s.near} ${esc(p.NearestCity)} (${esc(p.DstMiles)} mi)<br>
+    ${p.Sighted ? esc(s.sightings(p.NSight, p.LastSight)) + "<br>" : ""}
+    ${s.claims}: ${p.nClaims} ${s.of} ${MAX_CLAIMS}<br>
+    ${p.nClaims >= 1 ? `<b>${s.warn}</b><br>` : ""}
+    <button id="claim-${esc(p.cell_id)}" ${full ? "disabled" : ""}>${full ? s.full : s.claim}</button>`;
 }
 
 const byId = new Map();   // cell_id -> layer (fast lookup)
 
 function claimSquare(layer, p) {
   if (p.nClaims >= MAX_CLAIMS) return;
-  const name = prompt("Your name:");   if (!name) return;
-  const email = prompt("Your email:"); if (!email) return;
+  const name = prompt(t().pName);   if (!name) return;
+  const email = prompt(t().pEmail); if (!email) return;
   p.nClaims += 1;
   layer.setStyle(styleFor(p));
   layer.closePopup();
@@ -134,14 +179,28 @@ function claimSquare(layer, p) {
   data.append(entryIDs.ClaimerName, name);
   data.append(entryIDs.ClaimerEmail, email);
   fetch(formUrl, { method: "POST", mode: "no-cors", body: data }).catch(console.error);
-  alert(`Thanks, ${name}! You claimed ${p.cell_id}.`);
+  alert(t().thanks(name, p.cell_id));
+}
+
+// Blocks to hide; a missing or empty file just means nothing is dropped
+function loadDropList() {
+  return fetch(DROP_URL + "?_=" + Date.now())
+    .then(r => r.ok ? r.text() : "")
+    .then(csv => new Set(
+      Papa.parse(csv, { header: true, skipEmptyLines: true }).data
+        .map(r => String(r.Names ?? "").trim()).filter(Boolean)))
+    .catch(() => new Set());
 }
 
 // ---------------- LOAD GRID, THEN CLAIMS ----------------
-fetch(GRID_URL).then(r => {
-  if (!r.ok) throw new Error(`Could not load ${GRID_URL} (HTTP ${r.status}). Check the file name and that it is in the same folder as index.html.`);
-  return r.json();
-}).then(data => {
+Promise.all([
+  fetch(GRID_URL).then(r => {
+    if (!r.ok) throw new Error(`Could not load ${GRID_URL} (HTTP ${r.status}). Check the file name and that it is in the same folder as index.html.`);
+    return r.json();
+  }),
+  loadDropList()
+]).then(([data, drop]) => {
+  data.features = data.features.filter(f => !drop.has(f.properties.cell_id));
   data.features.forEach(f => { f.properties.nClaims = 0; });
   const gridLayer = L.geoJSON(data, {
     style: f => styleFor(f.properties),
