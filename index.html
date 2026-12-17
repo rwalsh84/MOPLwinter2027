@@ -29,6 +29,7 @@
 // ---------------- CONFIG ----------------
 const GRID_URL = "survey_grid_web.geojson";
 const RANGE_URL = "Winter_MOPL_Range.geojson";
+const ADD_URL = "survey_grid_add.geojson";   // optional supplement from R
 const DROP_URL = "drop_blocks.csv";   // one column "Names": cell_ids to hide
 const MAX_CLAIMS = 3;
 const COORDINATORS = [             // placeholders: edit freely
@@ -205,15 +206,25 @@ function loadDropList() {
     .catch(() => new Set());
 }
 
+// Extra blocks; a missing file just means nothing is added
+function loadAdds() {
+  return fetch(ADD_URL + "?_=" + Date.now())
+    .then(r => r.ok ? r.json() : { features: [] })
+    .catch(() => ({ features: [] }));
+}
+
 // ---------------- LOAD GRID, THEN CLAIMS ----------------
 Promise.all([
   fetch(GRID_URL).then(r => {
     if (!r.ok) throw new Error(`Could not load ${GRID_URL} (HTTP ${r.status}). Check the file name and that it is in the same folder as index.html.`);
     return r.json();
   }),
-  loadDropList()
-]).then(([data, drop]) => {
-  data.features = data.features.filter(f => !drop.has(f.properties.cell_id));
+  loadDropList(),
+  loadAdds()
+]).then(([data, drop, add]) => {
+  const have = new Set(data.features.map(f => f.properties.cell_id));
+  const extra = (add.features || []).filter(f => !have.has(f.properties.cell_id));
+  data.features = data.features.concat(extra).filter(f => !drop.has(f.properties.cell_id));
   data.features.forEach(f => { f.properties.nClaims = 0; });
   const gridLayer = L.geoJSON(data, {
     style: f => styleFor(f.properties),
