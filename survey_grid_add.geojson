@@ -1,0 +1,8 @@
+{
+"type": "FeatureCollection",
+"name": "survey_grid_add",
+"features": [
+{ "type": "Feature", "properties": { "cell_id": "CA_SantaClarita_A8_m171", "State": "CA", "NearestCity": "Santa Clarita", "DstMiles": 1.2, "cls": 1, "Sighted": 0, "NSight": 0.0, "LastSight": "2023" }, "geometry": { "type": "Polygon", "coordinates": [ [ [ -118.5387427, 34.411179 ], [ -118.5045522, 34.411179 ], [ -118.5206253, 34.4369916 ], [ -118.5548206, 34.4369916 ], [ -118.5387427, 34.411179 ] ] ] } },
+{ "type": "Feature", "properties": { "cell_id": "CA_SantaClarita_A8_m167", "State": "CA", "NearestCity": "Santa Clarita", "DstMiles": 8.5, "cls": 2, "Sighted": 1, "NSight": 45.0, "LastSight": "2023" }, "geometry": { "type": "Polygon", "coordinates": [ [ [ -118.6031641, 34.5144555 ], [ -118.5689549, 34.5144555 ], [ -118.5851015, 34.5402855 ], [ -118.6193154, 34.5402855 ], [ -118.6031641, 34.5144555 ] ] ] } }
+]
+}
